@@ -416,7 +416,7 @@ export class IslandTerrain {
   private readonly propGroup = new THREE.Group();
   private readonly disposables: Array<{ dispose(): void }> = [];
 
-  constructor(scene: THREE.Scene, textures: TextureBundle) {
+  constructor(scene: THREE.Scene, textures: TextureBundle, mobileQuality = false) {
     this.scene = scene;
 
     // 1. Displaced Island Terrain Mesh
@@ -500,7 +500,7 @@ export class IslandTerrain {
       side: THREE.DoubleSide,
     });
 
-    const targetGrassCount = 2400;
+    const targetGrassCount = mobileQuality ? 1200 : 2400;
     this.grassMesh = new THREE.InstancedMesh(this.grassGeometry, this.grassMaterial, targetGrassCount);
     this.grassMesh.castShadow = false;
     this.grassMesh.receiveShadow = false;

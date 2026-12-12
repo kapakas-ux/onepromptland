@@ -42,6 +42,7 @@ const JUMP_SPEED = 7.6;
 const BOUNDARY_RADIUS = 76.0;
 const MAX_HARD_RADIUS = 79.0;
 const LOOK_SENSITIVITY = 0.0021;
+const TOUCH_LOOK_SENSITIVITY = 0.0044;
 const MAX_STEP_UP = 0.68;
 
 export class PlayerController {
@@ -59,10 +60,16 @@ export class PlayerController {
   private pitch = 0;
   private roll = 0;
   private enabled = true;
+  private touchMode = false;
   private isGrounded = true;
 
   private pendingLookX = 0;
   private pendingLookY = 0;
+
+  private touchForward = 0;
+  private touchRight = 0;
+  private touchSprint = false;
+  private touchJump = false;
 
   private bobPhase = 0;
   private bobBlend = 0;
@@ -136,7 +143,8 @@ export class PlayerController {
   }
 
   lock(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.touchMode) return;
+    if (typeof this.domElement.requestPointerLock !== 'function') return;
     try {
       const maybePromise = this.domElement.requestPointerLock() as unknown;
       Promise.resolve(maybePromise).catch(() => {});
@@ -155,12 +163,67 @@ export class PlayerController {
     return document.pointerLockElement === this.domElement;
   }
 
+  setTouchMode(active: boolean): void {
+    this.touchMode = active;
+    if (active) {
+      this.unlock();
+    } else {
+      this.resetTouchInput();
+    }
+  }
+
+  isTouchMode(): boolean {
+    return this.touchMode;
+  }
+
+  setTouchMove(forward: number, right: number, sprint: boolean): void {
+    if (!this.enabled) {
+      this.touchForward = 0;
+      this.touchRight = 0;
+      this.touchSprint = false;
+      return;
+    }
+    this.touchForward = Number.isFinite(forward) ? clamp(forward, -1, 1) : 0;
+    this.touchRight = Number.isFinite(right) ? clamp(right, -1, 1) : 0;
+    this.touchSprint = Boolean(sprint);
+  }
+
+  setTouchJump(held: boolean): void {
+    this.touchJump = this.enabled ? Boolean(held) : false;
+  }
+
+  addLookDelta(dx: number, dy: number): void {
+    if (!this.enabled) return;
+
+    const clampedDx = clamp(Number.isFinite(dx) ? dx : 0, -180, 180);
+    const clampedDy = clamp(Number.isFinite(dy) ? dy : 0, -180, 180);
+    const swayScale = TOUCH_LOOK_SENSITIVITY / LOOK_SENSITIVITY;
+
+    this.pendingLookX += clampedDx * swayScale;
+    this.pendingLookY += clampedDy * swayScale;
+
+    this.yaw -= clampedDx * TOUCH_LOOK_SENSITIVITY;
+    this.pitch = clamp(
+      this.pitch - clampedDy * TOUCH_LOOK_SENSITIVITY,
+      -Math.PI * 0.47,
+      Math.PI * 0.47,
+    );
+  }
+
+  private resetTouchInput(): void {
+    this.touchForward = 0;
+    this.touchRight = 0;
+    this.touchSprint = false;
+    this.touchJump = false;
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
       this.keys.clear();
       this.pendingLookX = 0;
       this.pendingLookY = 0;
+      this.resetTouchInput();
     }
   }
 
@@ -178,6 +241,7 @@ export class PlayerController {
     this.eyePosition.set(PLAYER_SPAWN.x, spawnY + EYE_HEIGHT, PLAYER_SPAWN.z);
     this.velocity.set(0, 0, 0);
     this.keys.clear();
+    this.resetTouchInput();
     this.yaw = 0.06;
     this.pitch = -0.05;
     this.roll = 0;
@@ -329,8 +393,12 @@ export class PlayerController {
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forwardInput -= 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) rightInput += 1;
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) rightInput -= 1;
-      jumpHeld = this.keys.has('Space');
-      sprintHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
+      forwardInput += this.touchForward;
+      rightInput += this.touchRight;
+
+      jumpHeld = this.keys.has('Space') || this.touchJump;
+      sprintHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
     }
 
     const inputLen = Math.hypot(forwardInput, rightInput);
@@ -536,5 +604,6 @@ export class PlayerController {
     document.removeEventListener('mousemove', this.onMouseMoveBound);
     document.removeEventListener('pointerlockchange', this.onPointerLockChangeBound);
     this.keys.clear();
+    this.resetTouchInput();
   }
 }

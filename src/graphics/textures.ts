@@ -69,12 +69,14 @@ function fastHash2D(x: number, y: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
-function createTerrainTextures(maxAnisotropy: number): {
+function createTerrainTextures(
+  maxAnisotropy: number,
+  size = 2048,
+): {
   albedo: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
 } {
-  const size = 2048;
   const gridRes = 512;
   const gridStride = gridRes + 1;
   const heights = new Float32Array(gridStride * gridStride);
@@ -710,8 +712,9 @@ function createSoftParticleTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return finalizeTexture(canvas, true, maxAnisotropy, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping);
 }
 
-export function createTextureBundle(maxAnisotropy: number): TextureBundle {
-  const terrain = createTerrainTextures(maxAnisotropy);
+export function createTextureBundle(maxAnisotropy: number, mobileQuality = false): TextureBundle {
+  const terrainSize = mobileQuality ? 1024 : 2048;
+  const terrain = createTerrainTextures(maxAnisotropy, terrainSize);
   const palmBark = createPalmBarkTextures(maxAnisotropy);
   const rock = createRockTextures(maxAnisotropy);
 

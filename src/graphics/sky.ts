@@ -263,7 +263,7 @@ export class IslandSky {
   private readonly cNightFog = new THREE.Color(0x0d182e);
   private readonly cTripTint = new THREE.Color();
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, mobileQuality = false) {
     this.scene = scene;
 
     // 1. Preetham atmospheric Sky
@@ -410,10 +410,12 @@ export class IslandSky {
     this.moonGroup.add(moonHalo);
     this.scene.add(this.moonGroup);
 
+    const sunShadowSize = mobileQuality ? 1024 : 2048;
+
     // 6. Sun DirectionalLight
     this.sunLight = new THREE.DirectionalLight(0xfff4de, 2.3);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(sunShadowSize, sunShadowSize);
     this.sunLight.shadow.camera.left = -75;
     this.sunLight.shadow.camera.right = 75;
     this.sunLight.shadow.camera.top = 75;

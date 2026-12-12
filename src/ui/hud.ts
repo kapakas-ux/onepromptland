@@ -20,6 +20,13 @@ export interface HUDCallbacks {
   onToggleAudio: () => void;
   onCraft: (recipeId: string) => void;
   onCloseCraft: () => void;
+  onSelectSlot?: (index: number) => void;
+  onSelectBuildType?: (type: BuildingType) => void;
+  onInteractPromptTap?: () => void;
+  onPause?: () => void;
+  onToggleBuild?: () => void;
+  onToggleCraft?: () => void;
+  onTorch?: () => void;
 }
 
 type ScreenMode = 'start' | 'playing' | 'pause' | 'death';
@@ -107,6 +114,7 @@ export class GameHUD {
   private readonly hudAirTemp: HTMLElement;
   private readonly hudAudioPill: HTMLElement;
   private readonly btnToggleAudio: HTMLButtonElement;
+  private readonly btnHudBuild: HTMLButtonElement;
 
   // Top-center trip banner & toasts
   private readonly tripBanner: HTMLElement;
@@ -146,6 +154,7 @@ export class GameHUD {
   // State & dirty-checking caches
   private currentScreen: ScreenMode | null = null;
   private craftDrawerOpen = false;
+  private isTouchMode = false;
   private lastAudioMuted: boolean | null = null;
   private lastPromptKey = '';
   private lastCrosshairActive: boolean | null = null;
@@ -200,6 +209,7 @@ export class GameHUD {
     this.hudAirTemp = requireElement('hud-air-temp');
     this.hudAudioPill = requireElement('hud-audio-pill');
     this.btnToggleAudio = requireElement<HTMLButtonElement>('btn-toggle-audio');
+    this.btnHudBuild = requireElement<HTMLButtonElement>('btn-hud-build');
 
     this.tripBanner = requireElement('trip-banner');
     this.tripBannerText = requireElement('trip-banner-text');
@@ -236,8 +246,37 @@ export class GameHUD {
     this.bindButton('btn-restart-pause', () => this.callbacks.onRestart());
     this.bindButton('btn-retry', () => this.callbacks.onRestart());
     this.bindButton('btn-close-craft', () => this.callbacks.onCloseCraft());
+    this.bindButton('btn-hud-pause', () => this.callbacks.onPause?.());
+    this.bindButton('btn-hud-build', () => this.callbacks.onToggleBuild?.());
+    this.bindButton('btn-hud-craft', () => this.callbacks.onToggleCraft?.());
+    this.bindButton('btn-hud-torch', () => this.callbacks.onTorch?.());
 
-    const handleCraftClick = (event: Event): void => {
+    this.bindClick(this.hudAudioPill, () => this.callbacks.onToggleAudio());
+    this.bindClick(this.interactPrompt, () => this.callbacks.onInteractPromptTap?.());
+
+    this.bindClick(this.hotbar, (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const slotEl = target.closest<HTMLElement>('[data-slot-index]');
+      if (!slotEl) return;
+      const idx = Number(slotEl.dataset.slotIndex);
+      if (Number.isInteger(idx) && idx >= 0 && idx < HOTBAR_SIZE) {
+        this.callbacks.onSelectSlot?.(idx);
+      }
+    });
+
+    this.bindClick(this.buildOptions, (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const chip = target.closest<HTMLElement>('[data-build-type]');
+      if (!chip) return;
+      const type = chip.dataset.buildType as BuildingType | undefined;
+      if (type && type in BUILDING_RECIPES) {
+        this.callbacks.onSelectBuildType?.(type);
+      }
+    });
+
+    this.bindClick(this.craftRecipesList, (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const btn = target.closest<HTMLButtonElement>('button[data-recipe-id]');
@@ -246,20 +285,19 @@ export class GameHUD {
       if (recipeId) {
         this.callbacks.onCraft(recipeId);
       }
-    };
-    this.craftRecipesList.addEventListener('click', handleCraftClick);
+    });
+  }
+
+  private bindClick(el: HTMLElement, handler: (event: Event) => void): void {
+    el.addEventListener('click', handler);
     this.unbindFns.push(() => {
-      this.craftRecipesList.removeEventListener('click', handleCraftClick);
+      el.removeEventListener('click', handler);
     });
   }
 
   private bindButton(id: string, handler: () => void): void {
     const btn = requireElement<HTMLButtonElement>(id);
-    const listener = (): void => handler();
-    btn.addEventListener('click', listener);
-    this.unbindFns.push(() => {
-      btn.removeEventListener('click', listener);
-    });
+    this.bindClick(btn, () => handler());
   }
 
   setScreen(mode: ScreenMode): void {
@@ -288,12 +326,25 @@ export class GameHUD {
     return this.craftDrawerOpen;
   }
 
+  private updateAudioLabels(muted: boolean): void {
+    if (this.isTouchMode) {
+      this.hudAudioPill.textContent = muted ? 'Audio Off' : 'Audio On';
+    } else {
+      this.hudAudioPill.textContent = muted ? 'Audio Muted [M]' : 'Audio On [M]';
+    }
+    this.btnToggleAudio.textContent = muted ? 'Audio: Off' : 'Audio: On';
+  }
+
+  setTouchMode(isTouch: boolean): void {
+    this.isTouchMode = isTouch;
+    document.body.classList.toggle('touch-mode', isTouch);
+    this.updateAudioLabels(this.lastAudioMuted ?? false);
+  }
+
   setAudioMuted(muted: boolean): void {
     if (this.lastAudioMuted === muted) return;
     this.lastAudioMuted = muted;
-
-    this.hudAudioPill.textContent = muted ? 'Audio Muted [M]' : 'Audio On [M]';
-    this.btnToggleAudio.textContent = muted ? 'Audio: Off' : 'Audio: On';
+    this.updateAudioLabels(muted);
   }
 
   setInteractPrompt(key: string | null, label: string | null, highlightCrosshair = false): void {
@@ -533,6 +584,7 @@ export class GameHUD {
       const slot = slots[i];
       const slotEl = document.createElement('div');
       slotEl.className = i === selectedIndex ? 'hotbar-slot active' : 'hotbar-slot';
+      slotEl.dataset.slotIndex = String(i);
 
       const numEl = document.createElement('span');
       numEl.className = 'slot-num';
@@ -571,6 +623,7 @@ export class GameHUD {
     if (this.lastBuildActive !== active) {
       this.lastBuildActive = active;
       this.buildStrip.classList.toggle('hidden', !active);
+      this.btnHudBuild.classList.toggle('active', active);
     }
     if (!active) return;
 
@@ -589,6 +642,7 @@ export class GameHUD {
       if (type === selectedType) classes.push('selected');
       if (!affordable) classes.push('unaffordable');
       chip.className = classes.join(' ');
+      chip.dataset.buildType = type;
       chip.title = recipe.description;
 
       const title = document.createElement('span');

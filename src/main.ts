@@ -25,6 +25,7 @@ import { createTextureBundle } from './graphics/textures';
 import { FirstPersonViewmodel } from './graphics/viewmodel';
 import type { GameStats, ItemId, MilestonesState, VitalsState } from './types';
 import { GameHUD } from './ui/hud';
+import { TouchControls } from './ui/touchControls';
 import { BuildingSystem } from './world/buildingSystem';
 import { CampfireManager } from './world/campfire';
 import { MushroomManager } from './world/mushrooms';
@@ -63,9 +64,29 @@ function main(): void {
   }
   const canvas = canvasEl;
 
-  const initialWidth = Math.max(1, window.innerWidth);
-  const initialHeight = Math.max(1, window.innerHeight);
-  const initialPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const touchControlsEl = document.getElementById('touch-controls');
+  if (!(touchControlsEl instanceof HTMLElement)) {
+    throw new Error('Missing #touch-controls element');
+  }
+
+  const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const hasTouch = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+  const isSmallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
+  let touchMode = isCoarsePointer || (hasTouch && isSmallViewport);
+  const mobileQuality = touchMode;
+
+  const getViewportSize = (): { width: number; height: number } => ({
+    width: Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth)),
+    height: Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight)),
+  });
+
+  const getTargetPixelRatio = (): number =>
+    mobileQuality
+      ? Math.min(window.devicePixelRatio || 1, 1.5)
+      : Math.min(window.devicePixelRatio || 1, 2);
+
+  const { width: initialWidth, height: initialHeight } = getViewportSize();
+  const initialPixelRatio = getTargetPixelRatio();
 
   // 1. Renderer, Scene, Camera & Post-Processing Pipeline
   const renderer = new THREE.WebGLRenderer({
@@ -85,10 +106,14 @@ function main(): void {
   const camera = new THREE.PerspectiveCamera(68, initialWidth / initialHeight, 0.08, 600);
   scene.add(camera);
 
-  const renderTarget = new THREE.WebGLRenderTarget(initialWidth, initialHeight, {
-    type: THREE.HalfFloatType,
-    samples: 4,
-  });
+  const useSafeRenderTarget = mobileQuality || !renderer.capabilities.isWebGL2;
+  const renderTarget = new THREE.WebGLRenderTarget(
+    initialWidth,
+    initialHeight,
+    useSafeRenderTarget
+      ? { type: THREE.UnsignedByteType, samples: 0 }
+      : { type: THREE.HalfFloatType, samples: 4 },
+  );
   const composer = new EffectComposer(renderer, renderTarget);
   composer.setPixelRatio(initialPixelRatio);
   composer.setSize(initialWidth, initialHeight);
@@ -109,11 +134,11 @@ function main(): void {
   composer.addPass(hallucination.pass);
 
   // 2. World & Subsystem Initialization
-  const textures = createTextureBundle(renderer.capabilities.getMaxAnisotropy());
+  const textures = createTextureBundle(renderer.capabilities.getMaxAnisotropy(), mobileQuality);
   const audio = new SoundEngine();
-  const sky = new IslandSky(scene);
+  const sky = new IslandSky(scene, mobileQuality);
   const ocean = new OceanWater(scene);
-  const terrain = new IslandTerrain(scene, textures);
+  const terrain = new IslandTerrain(scene, textures, mobileQuality);
   const pickups = new PickupManager(scene, textures);
   pickups.seedInitialResources();
 
@@ -123,6 +148,7 @@ function main(): void {
   const campfires = new CampfireManager(scene, textures, audio);
   const building = new BuildingSystem(scene, textures, campfires, audio);
   const player = new PlayerController(camera, canvas, audio);
+  player.setTouchMode(touchMode);
   const viewmodel = new FirstPersonViewmodel(camera, textures);
   const inventory = new Inventory();
 
@@ -138,6 +164,7 @@ function main(): void {
   let prevHealth = vitals.health;
   let hurtPassPulse = 0;
   let isFirstStart = true;
+  let lastPromptTriggersPrimary = false;
 
   // Preallocated scratch objects (zero per-frame heap churn in main loop)
   const raycaster = new THREE.Raycaster();
@@ -172,11 +199,66 @@ function main(): void {
     syncHeldItem();
   }
 
+  function toggleBuildMode(): void {
+    const next = !building.isActive();
+    building.setActive(next);
+    if (next && inventory.getSlots()[1]?.itemId === 'hammer') {
+      inventory.selectSlot(1);
+    } else if (!next && inventory.getSelectedIndex() === 1) {
+      inventory.selectSlot(0);
+    }
+    syncHeldItem();
+  }
+
+  function demolishTargetedStructure(): void {
+    if (!building.isActive()) return;
+    const res = building.tryDemolish(camera, inventory);
+    if (res.demolished) {
+      hud.pushToast(
+        res.refundText ? `Demolished (${res.refundText})` : 'Structure demolished.',
+      );
+      syncHeldItem();
+    }
+  }
+
+  function syncTouchControlsVisibility(): void {
+    const active = touchMode && mode === 'playing' && !hud.isCraftDrawerOpen();
+    touchControls.setEnabled(active);
+    touchControls.setVisible(active);
+    if (!active) {
+      touchControls.resetInput();
+    }
+  }
+
+  function enableTouchMode(): void {
+    if (touchMode) return;
+    touchMode = true;
+    player.setTouchMode(true);
+    hud.setTouchMode(true);
+    syncTouchControlsVisibility();
+  }
+
+  function pauseGame(): void {
+    if (mode !== 'playing') return;
+    mode = 'pause';
+    hud.setCraftDrawerOpen(false);
+    hud.setScreen('pause');
+    hud.setInteractPrompt(null, null, false);
+    player.setEnabled(false);
+    if (!touchMode) {
+      player.unlock();
+    }
+    syncTouchControlsVisibility();
+  }
+
   function checkDeath(): boolean {
     if (vitals.alive || mode === 'death') return !vitals.alive;
     mode = 'death';
     player.setEnabled(false);
-    player.unlock();
+    if (!touchMode) {
+      player.unlock();
+    }
+    syncTouchControlsVisibility();
     viewmodel.setHeldItem(null);
     hud.setInteractPrompt(null, null, false);
     hud.showDeath(vitals.causeOfDeath ?? 'Lost on the island', stats);
@@ -189,15 +271,21 @@ function main(): void {
     hud.updateCraftRecipes(inventory);
     hud.setInteractPrompt(null, null, false);
     player.setEnabled(false);
-    player.unlock();
+    if (!touchMode) {
+      player.unlock();
+    }
+    syncTouchControlsVisibility();
   }
 
   function closeCraftDrawer(): void {
     hud.setCraftDrawerOpen(false);
     if (mode === 'playing') {
       player.setEnabled(true);
-      player.lock();
+      if (!touchMode) {
+        player.lock();
+      }
     }
+    syncTouchControlsVisibility();
   }
 
   function resetGameWorld(): void {
@@ -210,6 +298,7 @@ function main(): void {
     boundaryToastCooldown = 0;
     prevHealth = vitals.health;
     hurtPassPulse = 0;
+    lastPromptTriggersPrimary = false;
 
     player.resetToSpawn();
     pickups.reset();
@@ -221,13 +310,17 @@ function main(): void {
     building.setActive(false);
     hud.setCraftDrawerOpen(false);
     hud.setInteractPrompt(null, null, false);
+    syncTouchControlsVisibility();
   }
 
   function beginPlaying(): void {
     mode = 'playing';
     hud.setScreen('playing');
     player.setEnabled(true);
-    player.lock();
+    if (!touchMode) {
+      player.lock();
+    }
+    syncTouchControlsVisibility();
     syncHeldItem();
     hud.updateHotbar(inventory.getSlots(), inventory.getSelectedIndex());
     hud.updateBuildStrip(building.isActive(), building.getSelectedType(), inventory);
@@ -246,7 +339,11 @@ function main(): void {
         resetGameWorld();
       }
       beginPlaying();
-      hud.pushToast('Washed ashore. Gather wood & stone, find fresh water, and build shelter.');
+      hud.pushToast(
+        touchMode
+          ? 'Washed ashore. Use the left stick to move, drag to look, and tap action buttons to survive.'
+          : 'Washed ashore. Gather wood & stone, find fresh water, and build shelter.',
+      );
     },
     onResume: () => {
       audio.init();
@@ -254,7 +351,10 @@ function main(): void {
       mode = 'playing';
       hud.setScreen('playing');
       player.setEnabled(true);
-      player.lock();
+      if (!touchMode) {
+        player.lock();
+      }
+      syncTouchControlsVisibility();
       syncHeldItem();
     },
     onRestart: () => {
@@ -284,6 +384,65 @@ function main(): void {
     onCloseCraft: () => {
       closeCraftDrawer();
     },
+    onSelectSlot: (idx) => {
+      audio.init();
+      if (mode === 'playing') selectHotbarSlot(idx);
+    },
+    onSelectBuildType: (type) => {
+      audio.init();
+      if (mode !== 'playing') return;
+      building.selectType(type);
+      if (!building.isActive()) {
+        building.setActive(true);
+        syncHeldItem();
+      }
+    },
+    onInteractPromptTap: () => {
+      audio.init();
+      if (mode !== 'playing' || hud.isCraftDrawerOpen()) return;
+      if (lastPromptTriggersPrimary) handlePrimaryAction();
+      else handleInteractE();
+    },
+    onPause: () => pauseGame(),
+    onToggleBuild: () => {
+      audio.init();
+      if (mode === 'playing' && !hud.isCraftDrawerOpen()) toggleBuildMode();
+    },
+    onToggleCraft: () => {
+      audio.init();
+      if (mode !== 'playing') return;
+      if (hud.isCraftDrawerOpen()) closeCraftDrawer();
+      else openCraftDrawer();
+    },
+    onTorch: () => {
+      audio.init();
+      if (mode === 'playing' && !hud.isCraftDrawerOpen()) handleTorchShortcut();
+    },
+  });
+  hud.setTouchMode(touchMode);
+
+  const touchControls = new TouchControls(touchControlsEl, canvas, {
+    onMove: (forward, right, sprint) => player.setTouchMove(forward, right, sprint),
+    onLook: (dx, dy) => player.addLookDelta(dx, dy),
+    onJumpChange: (held) => player.setTouchJump(held),
+    onPrimaryAction: () => {
+      audio.init();
+      handlePrimaryAction();
+    },
+    onInteract: () => {
+      audio.init();
+      handleInteractE();
+    },
+    onRoast: () => {
+      audio.init();
+      handleInteractF();
+    },
+    onRotateBuild: () => {
+      if (building.isActive()) building.rotatePreview(1);
+    },
+    onDemolishBuild: () => {
+      if (building.isActive()) demolishTargetedStructure();
+    },
   });
 
   // Initial Title Screen setup
@@ -292,6 +451,7 @@ function main(): void {
   hud.setScreen('start');
   hud.setAudioMuted(audio.isMuted());
   hud.updateMilestones(milestones);
+  syncTouchControlsVisibility();
 
   // Shared consumption helper for LMB (edible held) & F (fallback edible)
   function consumeItem(itemId: ItemId): boolean {
@@ -486,7 +646,7 @@ function main(): void {
 
   function handlePrimaryAction(): void {
     if (mode !== 'playing' || hud.isCraftDrawerOpen()) return;
-    if (!player.isLocked()) {
+    if (!touchMode && !player.isLocked()) {
       player.lock();
       return;
     }
@@ -549,9 +709,30 @@ function main(): void {
     }
   }
 
+  function getDefaultPrimaryLabel(): string {
+    if (building.isActive()) return 'PLACE';
+    const sel = inventory.getSelectedItem();
+    if (sel.itemId && sel.quantity > 0) {
+      if (sel.itemId === 'coconut') return 'DRINK';
+      if (ITEM_DEFS[sel.itemId].edible) return 'EAT';
+      if (sel.itemId === 'hatchet') return 'SWING';
+    }
+    return 'USE';
+  }
+
   function updateInteractPrompt(): void {
+    const defaultPrimaryLabel = getDefaultPrimaryLabel();
+
     if (mode !== 'playing' || hud.isCraftDrawerOpen() || building.isActive()) {
+      lastPromptTriggersPrimary = false;
       hud.setInteractPrompt(null, null, false);
+      touchControls.updateContext({
+        buildMode: building.isActive(),
+        primaryLabel: defaultPrimaryLabel,
+        canInteract: false,
+        interactLabel: 'USE',
+        canRoast: false,
+      });
       return;
     }
 
@@ -581,6 +762,16 @@ function main(): void {
     const hasRawMeat = inventory.getFirstRawMeat() !== null;
     const holdingHatchet = inventory.getSelectedItem().itemId === 'hatchet';
 
+    let promptKey: string | null = null;
+    let promptLabel: string | null = null;
+    let highlightCrosshair = false;
+    let primaryTriggers = false;
+    let primaryLabel = defaultPrimaryLabel;
+    let canInteract = false;
+    let interactLabel = 'USE';
+    let canRoast = false;
+    let matchedTarget = false;
+
     for (let i = 0; i < hits.length; i++) {
       const hit = hits[i];
       const dist = hit.distance;
@@ -588,21 +779,40 @@ function main(): void {
       if (dist <= 4.2) {
         const mushPrompt = mushrooms.getPromptForMesh(hit.object);
         if (mushPrompt) {
-          hud.setInteractPrompt(mushPrompt.key, mushPrompt.label, true);
-          return;
+          promptKey = mushPrompt.key;
+          promptLabel = mushPrompt.label;
+          highlightCrosshair = true;
+          canInteract = true;
+          interactLabel = 'PICK';
+          matchedTarget = true;
+          break;
         }
         const pickupPrompt = pickups.getPromptForMesh(hit.object);
         if (pickupPrompt) {
-          hud.setInteractPrompt(pickupPrompt.key, pickupPrompt.label, true);
-          return;
+          promptKey = pickupPrompt.key;
+          promptLabel = pickupPrompt.label;
+          highlightCrosshair = true;
+          canInteract = true;
+          interactLabel = 'PICK';
+          matchedTarget = true;
+          break;
         }
       }
 
       if (dist <= 4.6) {
         const firePrompt = campfires.getPromptForMesh(hit.object, hasFuel, hasRawMeat);
         if (firePrompt) {
-          hud.setInteractPrompt(firePrompt.key, firePrompt.label, true);
-          return;
+          promptKey = firePrompt.key;
+          promptLabel = firePrompt.label;
+          highlightCrosshair = true;
+          canRoast = hasRawMeat && firePrompt.key === 'F';
+          canInteract =
+            firePrompt.label.includes('Add Fuel') ||
+            firePrompt.label.includes('Relight') ||
+            firePrompt.label.includes('Campfire Out');
+          interactLabel = 'FUEL';
+          matchedTarget = true;
+          break;
         }
       }
 
@@ -610,48 +820,69 @@ function main(): void {
         const treePrompt = palmTrees.getPromptForMesh(hit.object);
         if (treePrompt) {
           if (holdingHatchet) {
-            hud.setInteractPrompt(treePrompt.key, treePrompt.label, true);
+            promptKey = treePrompt.key;
+            promptLabel = treePrompt.label;
+            highlightCrosshair = true;
+            primaryTriggers = true;
+            primaryLabel = 'CHOP';
           } else {
-            hud.setInteractPrompt('1', `${treePrompt.label} (Equip Hatchet)`, false);
+            promptKey = '1';
+            promptLabel = `${treePrompt.label} (Equip Hatchet)`;
           }
-          return;
+          matchedTarget = true;
+          break;
         }
 
         const animalPrompt = wildlife.getPromptForMesh(hit.object);
         if (animalPrompt) {
           if (holdingHatchet) {
-            hud.setInteractPrompt(animalPrompt.key, animalPrompt.label, true);
+            promptKey = animalPrompt.key;
+            promptLabel = animalPrompt.label;
+            highlightCrosshair = true;
+            primaryTriggers = true;
+            primaryLabel = 'HUNT';
           } else {
-            hud.setInteractPrompt('1', `${animalPrompt.label} (Equip Hatchet)`, false);
+            promptKey = '1';
+            promptLabel = `${animalPrompt.label} (Equip Hatchet)`;
           }
-          return;
+          matchedTarget = true;
+          break;
         }
       }
     }
 
-    const pos = player.getPosition();
-    if (isNearFreshSpring(pos.x, pos.z)) {
-      hud.setInteractPrompt('E', 'Drink Fresh Spring Water', true);
-      return;
+    if (!matchedTarget) {
+      const pos = player.getPosition();
+      camera.getWorldDirection(scratchForward);
+      const sel = inventory.getSelectedItem();
+
+      if (isNearFreshSpring(pos.x, pos.z)) {
+        promptKey = 'E';
+        promptLabel = 'Drink Fresh Spring Water';
+        highlightCrosshair = true;
+        canInteract = true;
+        interactLabel = 'DRINK';
+      } else if (isNearOceanWater(pos.x, pos.z) && scratchForward.y < -0.15) {
+        promptKey = 'E';
+        promptLabel = 'Drink Seawater (Salty!)';
+        canInteract = true;
+        interactLabel = 'DRINK';
+      } else if (sel.itemId && sel.quantity > 0 && ITEM_DEFS[sel.itemId].edible) {
+        promptKey = 'LMB';
+        promptLabel = `${sel.itemId === 'coconut' ? 'Drink' : 'Eat'} ${ITEM_DEFS[sel.itemId].name}`;
+        primaryTriggers = true;
+      }
     }
 
-    camera.getWorldDirection(scratchForward);
-    if (isNearOceanWater(pos.x, pos.z) && scratchForward.y < -0.15) {
-      hud.setInteractPrompt('E', 'Drink Seawater (Salty!)', false);
-      return;
-    }
-
-    const sel = inventory.getSelectedItem();
-    if (sel.itemId && sel.quantity > 0 && ITEM_DEFS[sel.itemId].edible) {
-      hud.setInteractPrompt(
-        'LMB',
-        `${sel.itemId === 'coconut' ? 'Drink' : 'Eat'} ${ITEM_DEFS[sel.itemId].name}`,
-        false,
-      );
-      return;
-    }
-
-    hud.setInteractPrompt(null, null, false);
+    lastPromptTriggersPrimary = primaryTriggers;
+    hud.setInteractPrompt(promptKey, promptLabel, highlightCrosshair);
+    touchControls.updateContext({
+      buildMode: false,
+      primaryLabel,
+      canInteract,
+      interactLabel,
+      canRoast,
+    });
   }
 
   function updateMilestonesState(): void {
@@ -668,9 +899,8 @@ function main(): void {
 
   // Event Listeners
   const onResize = (): void => {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const { width: w, height: h } = getViewportSize();
+    const pr = getTargetPixelRatio();
 
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -684,21 +914,21 @@ function main(): void {
   };
 
   const onPointerLockChange = (): void => {
+    if (touchMode) return;
     if (mode === 'playing' && !hud.isCraftDrawerOpen() && !player.isLocked()) {
-      mode = 'pause';
-      hud.setScreen('pause');
-      hud.setInteractPrompt(null, null, false);
-      player.setEnabled(false);
+      pauseGame();
     }
   };
 
   const onCanvasClick = (): void => {
+    if (touchMode) return;
     if (mode === 'playing' && !hud.isCraftDrawerOpen() && !player.isLocked()) {
       player.lock();
     }
   };
 
   const onMouseDown = (e: MouseEvent): void => {
+    if (touchMode) return;
     if (mode !== 'playing' || hud.isCraftDrawerOpen()) return;
     if (e.target !== canvas) return;
 
@@ -706,15 +936,7 @@ function main(): void {
       handlePrimaryAction();
     } else if (e.button === 2) {
       if (!player.isLocked()) return;
-      if (building.isActive()) {
-        const res = building.tryDemolish(camera, inventory);
-        if (res.demolished) {
-          hud.pushToast(
-            res.refundText ? `Demolished (${res.refundText})` : 'Structure demolished.',
-          );
-          syncHeldItem();
-        }
-      }
+      demolishTargetedStructure();
     }
   };
 
@@ -777,14 +999,7 @@ function main(): void {
     }
 
     if (e.code === 'KeyB') {
-      const next = !building.isActive();
-      building.setActive(next);
-      if (next && inventory.getSlots()[1]?.itemId === 'hammer') {
-        inventory.selectSlot(1);
-      } else if (!next && inventory.getSelectedIndex() === 1) {
-        inventory.selectSlot(0);
-      }
-      syncHeldItem();
+      toggleBuildMode();
       return;
     }
 
@@ -817,6 +1032,9 @@ function main(): void {
   };
 
   window.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  window.addEventListener('touchstart', enableTouchMode, { passive: true, once: true });
   document.addEventListener('pointerlockchange', onPointerLockChange);
   canvas.addEventListener('click', onCanvasClick);
   window.addEventListener('mousedown', onMouseDown);

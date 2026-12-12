@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>Castaway — One Island Survival</title>
     <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   </head>
@@ -44,6 +49,14 @@
       <div id="milestones-panel" class="milestones-panel glass-panel">
         <div class="panel-heading">SURVIVAL LOG</div>
         <ul id="milestones-list" class="milestones-list"></ul>
+      </div>
+
+      <!-- Mobile/Compact Top-Right Utility Actions -->
+      <div id="mobile-top-actions" class="mobile-top-actions">
+        <button id="btn-hud-build" class="mobile-util-btn" type="button">Build</button>
+        <button id="btn-hud-torch" class="mobile-util-btn" type="button">Torch</button>
+        <button id="btn-hud-craft" class="mobile-util-btn" type="button">Craft</button>
+        <button id="btn-hud-pause" class="mobile-util-btn" type="button" aria-label="Pause">⏸</button>
       </div>
 
       <!-- Center crosshair & contextual action prompt -->
@@ -99,6 +112,9 @@
         </div>
       </div>
 
+      <!-- Virtual Touch Controls -->
+      <div id="touch-controls" class="touch-controls hidden"></div>
+
       <!-- Crafting & Guide Drawer -->
       <div id="craft-drawer" class="modal-backdrop hidden">
         <div class="craft-card glass-panel">
@@ -141,7 +157,7 @@
         <p class="hero-lead">
           Stranded alone on one small tropical island. Chop palm trees, build shelter, hunt wildlife, drink from the freshwater spring, keep a fire burning through cold nights—and tread carefully around the wild mushrooms.
         </p>
-        <div class="controls-grid">
+        <div class="controls-grid controls-desktop">
           <div><span class="keycap">WASD</span> Move</div>
           <div><span class="keycap">Shift</span> Sprint</div>
           <div><span class="keycap">Space</span> Jump / Swim</div>
@@ -150,6 +166,14 @@
           <div><span class="keycap">F</span> Roast Meat on Fire</div>
           <div><span class="keycap">B</span> Toggle Build Mode</div>
           <div><span class="keycap">C / Tab</span> Craft &amp; Guide</div>
+        </div>
+        <div class="controls-grid controls-touch">
+          <div><span class="keycap">Left Stick</span> Move / Sprint</div>
+          <div><span class="keycap">Drag Screen</span> Look Around</div>
+          <div><span class="keycap">Tap / Action</span> Chop / Eat / Place</div>
+          <div><span class="keycap">Use</span> Pick / Drink / Refuel</div>
+          <div><span class="keycap">Hotbar Tap</span> Select Item</div>
+          <div><span class="keycap">Top Buttons</span> Build / Torch / Craft</div>
         </div>
         <div class="hero-actions">
           <button id="btn-play" class="btn-primary" type="button">Wash Ashore</button>
