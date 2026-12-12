@@ -24,6 +24,14 @@ import { IslandTerrain } from './graphics/terrain';
 import { createTextureBundle } from './graphics/textures';
 import { FirstPersonViewmodel } from './graphics/viewmodel';
 import type { GameStats, ItemId, MilestonesState, VitalsState } from './types';
+import {
+  enterFullscreen,
+  isFullscreenActive,
+  isFullscreenSupported,
+  isStandalonePWA,
+  onFullscreenChange,
+  toggleFullscreen,
+} from './ui/fullscreen';
 import { GameHUD } from './ui/hud';
 import { TouchControls } from './ui/touchControls';
 import { BuildingSystem } from './world/buildingSystem';
@@ -72,6 +80,9 @@ function main(): void {
   const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const hasTouch = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
   const isSmallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
+  const isIosDevice =
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1);
   let touchMode = isCoarsePointer || (hasTouch && isSmallViewport);
   const mobileQuality = touchMode;
 
@@ -230,12 +241,21 @@ function main(): void {
     }
   }
 
+  function syncFullscreenUI(): void {
+    hud.setFullscreenState(
+      isFullscreenActive(),
+      isStandalonePWA(),
+      touchMode && !isFullscreenSupported() && isIosDevice,
+    );
+  }
+
   function enableTouchMode(): void {
     if (touchMode) return;
     touchMode = true;
     player.setTouchMode(true);
     hud.setTouchMode(true);
     syncTouchControlsVisibility();
+    syncFullscreenUI();
   }
 
   function pauseGame(): void {
@@ -332,6 +352,9 @@ function main(): void {
     onPlay: () => {
       audio.init();
       hud.setAudioMuted(audio.isMuted());
+      if (touchMode && isFullscreenSupported() && !isFullscreenActive() && !isStandalonePWA()) {
+        void enterFullscreen();
+      }
       if (isFirstStart) {
         isFirstStart = false;
         player.resetToSpawn();
@@ -348,6 +371,9 @@ function main(): void {
     onResume: () => {
       audio.init();
       hud.setAudioMuted(audio.isMuted());
+      if (touchMode && isFullscreenSupported() && !isFullscreenActive() && !isStandalonePWA()) {
+        void enterFullscreen();
+      }
       mode = 'playing';
       hud.setScreen('playing');
       player.setEnabled(true);
@@ -418,8 +444,19 @@ function main(): void {
       audio.init();
       if (mode === 'playing' && !hud.isCraftDrawerOpen()) handleTorchShortcut();
     },
+    onToggleFullscreen: () => {
+      void toggleFullscreen().then((status) => {
+        syncFullscreenUI();
+        if (status === 'unsupported') {
+          hud.pushToast(
+            'For fullscreen on iPhone: tap Share → Add to Home Screen (or AA → Hide Toolbar).',
+          );
+        }
+      });
+    },
   });
   hud.setTouchMode(touchMode);
+  syncFullscreenUI();
 
   const touchControls = new TouchControls(touchControlsEl, canvas, {
     onMove: (forward, right, sprint) => player.setTouchMove(forward, right, sprint),
@@ -1035,6 +1072,11 @@ function main(): void {
   window.visualViewport?.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
   window.addEventListener('touchstart', enableTouchMode, { passive: true, once: true });
+  onFullscreenChange(() => {
+    syncFullscreenUI();
+    onResize();
+    window.setTimeout(onResize, 120);
+  });
   document.addEventListener('pointerlockchange', onPointerLockChange);
   canvas.addEventListener('click', onCanvasClick);
   window.addEventListener('mousedown', onMouseDown);

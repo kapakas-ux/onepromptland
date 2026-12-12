@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeJoystickVector } from '../src/core/touchMath';
+import { computeJoystickSteering, computeJoystickVector } from '../src/core/touchMath';
 
 describe('touchMath - computeJoystickVector', () => {
   it('returns zeroed movement at rest and inside the deadzone while keeping clamped nub offsets', () => {
@@ -128,6 +128,66 @@ describe('touchMath - computeJoystickVector', () => {
       sprint: false,
       clampedX: 0,
       clampedY: 0,
+    });
+  });
+});
+
+describe('touchMath - computeJoystickSteering', () => {
+  it('turns in place without forward drift when pushing purely left or right', () => {
+    const fullRight = computeJoystickSteering(0, 1);
+    expect(fullRight.moveForward).toBe(0);
+    expect(fullRight.turnRate).toBe(1);
+
+    const fullLeft = computeJoystickSteering(0, -1);
+    expect(fullLeft.moveForward).toBe(0);
+    expect(fullLeft.turnRate).toBe(-1);
+
+    const slightRight = computeJoystickSteering(0.05, 0.8);
+    expect(slightRight.moveForward).toBe(0);
+    expect(slightRight.turnRate).toBeGreaterThan(0);
+  });
+
+  it('applies a non-linear precision curve for gentle horizontal thumb nudges', () => {
+    const halfRight = computeJoystickSteering(0, 0.5);
+    expect(halfRight.turnRate).toBeGreaterThan(0);
+    expect(Math.abs(halfRight.turnRate)).toBeLessThan(0.5);
+
+    const halfLeft = computeJoystickSteering(0, -0.5);
+    expect(halfLeft.turnRate).toBeLessThan(0);
+    expect(Math.abs(halfLeft.turnRate)).toBeLessThan(0.5);
+    expect(halfLeft.turnRate).toBeCloseTo(-halfRight.turnRate, 6);
+  });
+
+  it('preserves diagonal forward speed while maintaining positive turn rate', () => {
+    const diagForwardRight = computeJoystickSteering(0.5, 0.6);
+    expect(diagForwardRight.moveForward).toBeGreaterThan(0.5);
+    expect(diagForwardRight.moveForward).toBeLessThanOrEqual(1);
+    expect(diagForwardRight.turnRate).toBeGreaterThan(0);
+
+    const diagBackLeft = computeJoystickSteering(-0.5, -0.6);
+    expect(diagBackLeft.moveForward).toBeLessThan(-0.5);
+    expect(diagBackLeft.moveForward).toBeGreaterThanOrEqual(-1);
+    expect(diagBackLeft.turnRate).toBeLessThan(0);
+  });
+
+  it('produces zero turnRate for pure forward or backward input', () => {
+    const forward = computeJoystickSteering(1, 0);
+    expect(forward.moveForward).toBe(1);
+    expect(forward.turnRate).toBe(0);
+
+    const backward = computeJoystickSteering(-0.75, 0);
+    expect(backward.moveForward).toBe(-0.75);
+    expect(backward.turnRate).toBe(0);
+  });
+
+  it('clamps out-of-range inputs and guards non-finite values to zero', () => {
+    expect(computeJoystickSteering(2, -3)).toEqual({
+      moveForward: 1,
+      turnRate: -1,
+    });
+    expect(computeJoystickSteering(Number.NaN, Number.POSITIVE_INFINITY)).toEqual({
+      moveForward: 0,
+      turnRate: 0,
     });
   });
 });

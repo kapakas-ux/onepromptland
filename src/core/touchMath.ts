@@ -9,6 +9,11 @@ export interface JoystickOutput {
   clampedY: number;
 }
 
+export interface JoystickSteering {
+  moveForward: number;
+  turnRate: number;
+}
+
 function normalizeZero(value: number): number {
   return value === 0 ? 0 : value;
 }
@@ -84,5 +89,36 @@ export function computeJoystickVector(
     sprint,
     clampedX,
     clampedY,
+  };
+}
+
+/**
+ * Maps normalized joystick axes into forward/backward speed and yaw turn rate
+ * for single-thumb touch steering.
+ */
+export function computeJoystickSteering(
+  forward: number,
+  right: number,
+): JoystickSteering {
+  const clampedForward = Number.isFinite(forward) ? clamp(forward, -1, 1) : 0;
+  const clampedRight = Number.isFinite(right) ? clamp(right, -1, 1) : 0;
+
+  const turnRate = normalizeZero(
+    Math.sign(clampedRight) * Math.pow(Math.abs(clampedRight), 1.35),
+  );
+
+  const moveForward =
+    Math.abs(clampedForward) > 0.05
+      ? clamp(
+          Math.sign(clampedForward) *
+            Math.min(1, Math.hypot(clampedForward, clampedRight * 0.55)),
+          -1,
+          1,
+        )
+      : 0;
+
+  return {
+    moveForward: normalizeZero(moveForward),
+    turnRate,
   };
 }

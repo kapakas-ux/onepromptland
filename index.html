@@ -8,8 +8,13 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#06121a" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Castaway" />
     <title>Castaway — One Island Survival</title>
     <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -56,6 +61,7 @@
         <button id="btn-hud-build" class="mobile-util-btn" type="button">Build</button>
         <button id="btn-hud-torch" class="mobile-util-btn" type="button">Torch</button>
         <button id="btn-hud-craft" class="mobile-util-btn" type="button">Craft</button>
+        <button id="btn-hud-fullscreen" class="mobile-util-btn" type="button" aria-label="Toggle Fullscreen">⛶</button>
         <button id="btn-hud-pause" class="mobile-util-btn" type="button" aria-label="Pause">⏸</button>
       </div>
 
@@ -168,8 +174,8 @@
           <div><span class="keycap">C / Tab</span> Craft &amp; Guide</div>
         </div>
         <div class="controls-grid controls-touch">
-          <div><span class="keycap">Left Stick</span> Move / Sprint</div>
-          <div><span class="keycap">Drag Screen</span> Look Around</div>
+          <div><span class="keycap">Left Stick</span> Move &amp; Turn</div>
+          <div><span class="keycap">Drag Screen</span> Look Up / Down</div>
           <div><span class="keycap">Tap / Action</span> Chop / Eat / Place</div>
           <div><span class="keycap">Use</span> Pick / Drink / Refuel</div>
           <div><span class="keycap">Hotbar Tap</span> Select Item</div>
@@ -178,6 +184,7 @@
         <div class="hero-actions">
           <button id="btn-play" class="btn-primary" type="button">Wash Ashore</button>
         </div>
+        <p id="ios-fullscreen-tip" class="ios-fullscreen-tip hidden">For true fullscreen on iPhone: tap <strong>Share → Add to Home Screen</strong> (or Safari <strong>AA → Hide Toolbar</strong>).</p>
       </div>
     </div>
 
@@ -189,6 +196,7 @@
         <div class="pause-actions">
           <button id="btn-resume" class="btn-primary" type="button">Resume</button>
           <button id="btn-toggle-audio" class="btn-secondary" type="button">Audio: On</button>
+          <button id="btn-fullscreen-pause" class="btn-secondary" type="button">Fullscreen</button>
           <button id="btn-restart-pause" class="btn-danger" type="button">Restart Island</button>
         </div>
       </div>

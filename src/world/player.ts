@@ -9,6 +9,7 @@ import {
   WATER_LEVEL,
 } from '../core/islandMath';
 import { clamp, lerp } from '../core/noise';
+import { computeJoystickSteering } from '../core/touchMath';
 import { getOceanWaveHeight } from '../graphics/ocean';
 import type { SurfaceType } from '../types';
 import type { WallCollider } from './buildingSystem';
@@ -43,6 +44,7 @@ const BOUNDARY_RADIUS = 76.0;
 const MAX_HARD_RADIUS = 79.0;
 const LOOK_SENSITIVITY = 0.0021;
 const TOUCH_LOOK_SENSITIVITY = 0.0044;
+const TOUCH_JOYSTICK_TURN_SPEED = 2.05;
 const MAX_STEP_UP = 0.68;
 
 export class PlayerController {
@@ -377,7 +379,7 @@ export class PlayerController {
     tripIntensity: number,
   ): PlayerUpdateResult {
     const stepDt = clamp(dt, 0, 0.06);
-    const lookDeltaX = this.pendingLookX;
+    let lookDeltaX = this.pendingLookX;
     const lookDeltaY = this.pendingLookY;
     this.pendingLookX = 0;
     this.pendingLookY = 0;
@@ -394,8 +396,13 @@ export class PlayerController {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) rightInput += 1;
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) rightInput -= 1;
 
-      forwardInput += this.touchForward;
-      rightInput += this.touchRight;
+      if (this.touchForward !== 0 || this.touchRight !== 0) {
+        const steering = computeJoystickSteering(this.touchForward, this.touchRight);
+        const joystickYawDelta = steering.turnRate * TOUCH_JOYSTICK_TURN_SPEED * stepDt;
+        this.yaw -= joystickYawDelta;
+        lookDeltaX += (joystickYawDelta / LOOK_SENSITIVITY) * 0.25;
+        forwardInput += steering.moveForward;
+      }
 
       jumpHeld = this.keys.has('Space') || this.touchJump;
       sprintHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;

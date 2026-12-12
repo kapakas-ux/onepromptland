@@ -27,6 +27,7 @@ export interface HUDCallbacks {
   onToggleBuild?: () => void;
   onToggleCraft?: () => void;
   onTorch?: () => void;
+  onToggleFullscreen?: () => void;
 }
 
 type ScreenMode = 'start' | 'playing' | 'pause' | 'death';
@@ -115,6 +116,9 @@ export class GameHUD {
   private readonly hudAudioPill: HTMLElement;
   private readonly btnToggleAudio: HTMLButtonElement;
   private readonly btnHudBuild: HTMLButtonElement;
+  private readonly btnHudFullscreen: HTMLButtonElement;
+  private readonly btnFullscreenPause: HTMLButtonElement;
+  private readonly iosFullscreenTip: HTMLElement;
 
   // Top-center trip banner & toasts
   private readonly tripBanner: HTMLElement;
@@ -210,6 +214,9 @@ export class GameHUD {
     this.hudAudioPill = requireElement('hud-audio-pill');
     this.btnToggleAudio = requireElement<HTMLButtonElement>('btn-toggle-audio');
     this.btnHudBuild = requireElement<HTMLButtonElement>('btn-hud-build');
+    this.btnHudFullscreen = requireElement<HTMLButtonElement>('btn-hud-fullscreen');
+    this.btnFullscreenPause = requireElement<HTMLButtonElement>('btn-fullscreen-pause');
+    this.iosFullscreenTip = requireElement('ios-fullscreen-tip');
 
     this.tripBanner = requireElement('trip-banner');
     this.tripBannerText = requireElement('trip-banner-text');
@@ -250,6 +257,8 @@ export class GameHUD {
     this.bindButton('btn-hud-build', () => this.callbacks.onToggleBuild?.());
     this.bindButton('btn-hud-craft', () => this.callbacks.onToggleCraft?.());
     this.bindButton('btn-hud-torch', () => this.callbacks.onTorch?.());
+    this.bindButton('btn-hud-fullscreen', () => this.callbacks.onToggleFullscreen?.());
+    this.bindButton('btn-fullscreen-pause', () => this.callbacks.onToggleFullscreen?.());
 
     this.bindClick(this.hudAudioPill, () => this.callbacks.onToggleAudio());
     this.bindClick(this.interactPrompt, () => this.callbacks.onInteractPromptTap?.());
@@ -339,6 +348,15 @@ export class GameHUD {
     this.isTouchMode = isTouch;
     document.body.classList.toggle('touch-mode', isTouch);
     this.updateAudioLabels(this.lastAudioMuted ?? false);
+  }
+
+  setFullscreenState(active: boolean, standalone: boolean, showIosTip: boolean): void {
+    this.btnHudFullscreen.classList.toggle('hidden', standalone);
+    this.btnFullscreenPause.classList.toggle('hidden', standalone);
+    this.btnHudFullscreen.classList.toggle('active', active);
+    this.btnHudFullscreen.textContent = active ? '⤢' : '⛶';
+    this.btnFullscreenPause.textContent = active ? 'Fullscreen: On' : 'Fullscreen';
+    this.iosFullscreenTip.classList.toggle('hidden', !showIosTip || standalone);
   }
 
   setAudioMuted(muted: boolean): void {
