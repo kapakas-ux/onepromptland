@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Castaway — One Island Survival</title>
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Atmospheric status overlays -->
+    <div id="overlay-frost" class="status-overlay" aria-hidden="true"></div>
+    <div id="overlay-hurt" class="status-overlay" aria-hidden="true"></div>
+    <div id="overlay-trip" class="status-overlay" aria-hidden="true"></div>
+    <div id="overlay-water" class="status-overlay" aria-hidden="true"></div>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hud hidden">
+      <!-- Top-left: Day, Clock, Ambient temp & audio state -->
+      <div class="top-left-panel glass-panel">
+        <div class="clock-row">
+          <span id="hud-day" class="day-badge">DAY 1</span>
+          <span id="hud-clock" class="clock-text">08:30</span>
+          <span id="hud-phase" class="phase-pill">MORNING</span>
+        </div>
+        <div class="env-row">
+          <span id="hud-air-temp">Air 25°C</span>
+          <span class="dot-sep">•</span>
+          <span id="hud-audio-pill" class="audio-pill">Audio On [M]</span>
+        </div>
+      </div>
+
+      <!-- Top-center: Hallucination wave banner & notifications -->
+      <div class="top-center-stack">
+        <div id="trip-banner" class="trip-banner hidden">
+          <span class="trip-pulse"></span>
+          <span id="trip-banner-text">Colors are breathing…</span>
+        </div>
+        <div id="toast-feed" class="toast-feed"></div>
+      </div>
+
+      <!-- Top-right: Survival milestones -->
+      <div id="milestones-panel" class="milestones-panel glass-panel">
+        <div class="panel-heading">SURVIVAL LOG</div>
+        <ul id="milestones-list" class="milestones-list"></ul>
+      </div>
+
+      <!-- Center crosshair & contextual action prompt -->
+      <div class="center-reticle">
+        <div id="crosshair" class="crosshair"></div>
+        <div id="interact-prompt" class="interact-prompt hidden">
+          <span id="interact-key" class="keycap">E</span>
+          <span id="interact-text">Pick up</span>
+        </div>
+      </div>
+
+      <!-- Bottom-left: Vitals cluster -->
+      <div class="vitals-panel glass-panel">
+        <div class="vital-row">
+          <div class="vital-label"><span>HEALTH</span><span id="val-health">100</span></div>
+          <div class="bar-track"><div id="bar-health" class="bar-fill bar-health"></div></div>
+        </div>
+        <div class="vital-row">
+          <div class="vital-label"><span>HUNGER</span><span id="val-hunger">88</span></div>
+          <div class="bar-track"><div id="bar-hunger" class="bar-fill bar-hunger"></div></div>
+        </div>
+        <div class="vital-row">
+          <div class="vital-label"><span>THIRST</span><span id="val-thirst">85</span></div>
+          <div class="bar-track"><div id="bar-thirst" class="bar-fill bar-thirst"></div></div>
+        </div>
+        <div class="vital-row">
+          <div class="vital-label">
+            <span>WARMTH</span>
+            <span id="val-warmth">36.8°C</span>
+          </div>
+          <div class="bar-track"><div id="bar-warmth" class="bar-fill bar-warmth"></div></div>
+        </div>
+        <div id="status-badges" class="status-badges"></div>
+      </div>
+
+      <!-- Bottom-center: Build mode strip + 8-slot hotbar -->
+      <div class="bottom-center-dock">
+        <div id="build-strip" class="build-strip glass-panel hidden">
+          <div class="build-strip-header">
+            <span>BUILD MODE [B]</span>
+            <span class="build-hints">[Q/E] Select · [R] Rotate · [LMB] Place · [RMB] Demolish</span>
+          </div>
+          <div id="build-options" class="build-options"></div>
+        </div>
+        <div id="hotbar" class="hotbar glass-panel"></div>
+        <div class="quick-hint-line">
+          <span>[1-8] Select</span>
+          <span>[LMB] Use / Chop / Eat</span>
+          <span>[E] Interact / Drink</span>
+          <span>[F] Roast Meat</span>
+          <span>[B] Build</span>
+          <span>[C / Tab] Craft</span>
+        </div>
+      </div>
+
+      <!-- Crafting & Guide Drawer -->
+      <div id="craft-drawer" class="modal-backdrop hidden">
+        <div class="craft-card glass-panel">
+          <div class="craft-header">
+            <div>
+              <h2>Survival Crafting &amp; Field Guide</h2>
+              <p class="subtitle">Press [C] or [Tab] to close</p>
+            </div>
+            <button id="btn-close-craft" class="btn-secondary" type="button">Close</button>
+          </div>
+          <div class="craft-columns">
+            <div class="craft-section">
+              <h3>Hand Crafting</h3>
+              <div id="craft-recipes-list" class="craft-list"></div>
+              <h3 class="mt-sm">Campfire Cooking</h3>
+              <p class="guide-note">
+                Build a Campfire via <strong>[B] Build Mode</strong> (3 Palm Logs + 2 Stones). Stand near a lit fire with raw beef, pork, or chicken and press <strong>[F]</strong> to roast it on a skewer.
+              </p>
+            </div>
+            <div class="craft-section">
+              <h3>Island Survival Notes</h3>
+              <ul class="guide-list">
+                <li><strong>Fresh Water:</strong> Drink from the mossy inland spring pond (avoid salty seawater!). Coconuts also restore thirst &amp; hunger.</li>
+                <li><strong>Palm Lumber:</strong> Equip your Hatchet <strong>[1]</strong> and chop palm trunks <strong>[LMB]</strong> to harvest logs, fronds, and coconuts.</li>
+                <li><strong>Night Warmth:</strong> Nights drop near 5°C. Light a campfire, carry a burning torch, or shelter inside a Lean-To / Roofed Cabin.</li>
+                <li><strong>Wildlife:</strong> Hunt cows, pigs, and chickens for raw meat; keep an eye out for seagulls circling and landing on the beach.</li>
+                <li><strong>Wild Mushrooms:</strong> Red Amanita &amp; Bluecap mushrooms relieve hunger—but trigger intense psychedelic hallucinations!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title / Start Overlay -->
+    <div id="screen-start" class="screen-overlay">
+      <div class="hero-card glass-panel">
+        <div class="eyebrow">PROCEDURAL 3D SURVIVAL</div>
+        <h1>CASTAWAY</h1>
+        <p class="hero-lead">
+          Stranded alone on one small tropical island. Chop palm trees, build shelter, hunt wildlife, drink from the freshwater spring, keep a fire burning through cold nights—and tread carefully around the wild mushrooms.
+        </p>
+        <div class="controls-grid">
+          <div><span class="keycap">WASD</span> Move</div>
+          <div><span class="keycap">Shift</span> Sprint</div>
+          <div><span class="keycap">Space</span> Jump / Swim</div>
+          <div><span class="keycap">LMB</span> Chop / Eat / Build</div>
+          <div><span class="keycap">E</span> Drink / Pick / Refuel</div>
+          <div><span class="keycap">F</span> Roast Meat on Fire</div>
+          <div><span class="keycap">B</span> Toggle Build Mode</div>
+          <div><span class="keycap">C / Tab</span> Craft &amp; Guide</div>
+        </div>
+        <div class="hero-actions">
+          <button id="btn-play" class="btn-primary" type="button">Wash Ashore</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="screen-pause" class="screen-overlay hidden">
+      <div class="pause-card glass-panel">
+        <h2>Paused</h2>
+        <p class="subtitle">The waves keep rolling while you catch your breath.</p>
+        <div class="pause-actions">
+          <button id="btn-resume" class="btn-primary" type="button">Resume</button>
+          <button id="btn-toggle-audio" class="btn-secondary" type="button">Audio: On</button>
+          <button id="btn-restart-pause" class="btn-danger" type="button">Restart Island</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Death Overlay -->
+    <div id="screen-death" class="screen-overlay hidden">
+      <div class="death-card glass-panel">
+        <div class="eyebrow danger">THE ISLAND CLAIMED YOU</div>
+        <h2 id="death-cause">Succumbed to the elements</h2>
+        <div id="death-stats" class="stats-grid"></div>
+        <button id="btn-retry" class="btn-primary" type="button">Wash Ashore Again</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
